@@ -1,0 +1,475 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <title>Gestión de Viviendas - Riberalta</title>
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+    <style>
+        body { margin: 0; display: flex; font-family: sans-serif; }
+        #sidebar { width: 450px; height: 100vh; overflow-y: auto; background: #f9f9f9; border-right: 1px solid #ccc; }
+        #header-logos { background: #004A99; padding: 5px; display: flex; justify-content: center; gap: 20px; align-items: center; }
+        .logo-img { height: 25px; background: white; padding: 15px; border-radius: 5px; }
+        #map { flex-grow: 1; height: 100vh; position: relative; }
+        .vivienda-card { background: white; padding: 15px; margin: 15px; border-radius: 8px; border-left: 5px solid #004A99; box-shadow: 0 2px 5px rgba(0,0,0,0.1); }
+        .ficha-section { margin-top: 10px; padding: 8px; background: #f0f4f8; border-radius: 4px; font-size: 0.85em; border: 1px solid #d1d9e0; }
+        .ficha-section h4 { margin: 0 0 5px 0; color: #004A99; font-size: 0.95em; border-bottom: 1px solid #ccc; padding-bottom: 3px; }
+        .media-preview { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+        .media-preview img, .media-preview video { width: 60px; height: 60px; object-fit: cover; border-radius: 4px; border: 1px solid #999; }
+        .house-icon { font-size: 24px; text-align: center; }
+        #editor-overlay { display: none; position: absolute; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.7); z-index: 1000; justify-content: center; align-items: center; }
+        #editor-form { background: white; padding: 25px; border-radius: 10px; width: 400px; max-height: 90vh; overflow-y: auto; }
+        .form-group { margin-bottom: 10px; }
+        .form-group label { display: block; font-weight: bold; font-size: 0.85em; margin-bottom: 3px; color: #333; }
+        .form-group input, .form-group select, .form-group textarea { width: 100%; padding: 6px; box-sizing: border-box; font-size: 0.9em; }
+        #loading-indicator { position: absolute; top: 10px; right: 10px; background: rgba(0,74,153,0.9); color: white; padding: 8px 15px; border-radius: 5px; z-index: 2000; font-size: 0.85em; display: none; }
+    </style>
+</head>
+<body>
+
+<div id="loading-indicator">Sincronizando con Google Sheets y Drive...</div>
+
+<div id="sidebar">
+    <div id="header-logos">
+        <img src="https://lh3.googleusercontent.com/d/1s50cSDpxq_Y7FmAvVEXP5fMrKDSNCJYT" alt="KOICA" class="logo-img">
+        <img src="https://lh3.googleusercontent.com/d/1lxonlJdF6Foe0J3SM6h_olLYtkbAl9ik" alt="World Vision" class="logo-img">
+    </div>
+    <h2 style="padding: 10px 15px; color: #004A99; font-size: 1.2em;">Viviendas Registradas (35)</h2>
+    <div id="lista-viviendas"></div>
+</div>
+
+<div id="map">
+    <div id="editor-overlay">
+        <div id="editor-form">
+            <h3 id="editor-titulo" style="margin-top:0; color:#004A99;">Ficha Técnica de Mejoramiento</h3>
+            
+            <!-- 1. Datos Generales -->
+            <div class="ficha-section">
+                <h4>1. Datos Generales</h4>
+                <div class="form-group"><label>Código de vivienda:</label><input type="text" id="codigo"></div>
+                <div class="form-group"><label>Nombre del jefe(a) de hogar:</label><input type="text" id="jefe"></div>
+                <div class="form-group"><label>Número de integrantes:</label><input type="number" id="integrantes"></div>
+                <div class="form-group"><label>Teléfono de contacto:</label><input type="text" id="telefono"></div>
+                <div class="form-group"><label>Barrio/Comunidad:</label><input type="text" id="barrio"></div>
+                <div class="form-group"><label>Coordenadas GPS:</label><input type="text" id="gps" readonly></div>
+            </div>
+
+            <!-- 2. Características de la Vivienda -->
+            <div class="ficha-section">
+                <h4>2. Características</h4>
+                <div class="form-group"><label>Material de piso:</label><input type="text" id="mat-piso"></div>
+                <div class="form-group"><label>Material de paredes:</label><input type="text" id="mat-paredes"></div>
+                <div class="form-group"><label>Material de techo:</label><input type="text" id="mat-techo"></div>
+                <div class="form-group"><label>Número de ambientes:</label><input type="number" id="ambientes"></div>
+                <div class="form-group"><label>Estado general:</label>
+                    <select id="estado-general"><option value="Bueno">Bueno</option><option value="Regular">Regular</option><option value="Malo">Malo</option></select>
+                </div>
+            </div>
+
+            <!-- 3. Registro Fotográfico y Estado de Obra -->
+            <div class="ficha-section">
+                <h4>3 y 4. Seguimiento y Diagnóstico</h4>
+                <div class="form-group"><label>Etapa / Estado de Avance:</label>
+                    <select id="estado-select" onchange="cargarDatosEstado()">
+                        <option value="Inicio">Inicio</option>
+                        <option value="En Proceso">En Proceso</option>
+                        <option value="Finalizado">Finalizado</option>
+                    </select>
+                </div>
+                <div class="form-group"><label>Descripción / Observaciones:</label><textarea id="desc-input" style="height:50px;" oninput="actualizarTextoEstado()"></textarea></div>
+                <div class="form-group"><label>Multimedia (Fachada / Interior / Área):</label><input type="file" id="media-input" accept="image/*,video/*" onchange="capturarArchivoLocal()"></div>
+                <div id="preview-actual" class="media-preview"></div>
+            </div>
+
+            <!-- 5. Factores de Riesgo para Malaria -->
+            <div class="ficha-section">
+                <h4>5. Factores de Riesgo (Malaria)</h4>
+                <div class="form-group"><label>Aberturas en paredes:</label><select id="malaria-aberturas"><option value="Sí">Sí</option><option value="No">No</option></select></div>
+                <div class="form-group"><label>Estado del techo:</label><select id="malaria-techo"><option value="Bueno">Bueno</option><option value="Regular">Regular</option><option value="Malo">Malo</option></select></div>
+                <div class="form-group"><label>Ventanas sin mallas:</label><select id="malaria-ventanas"><option value="Sí">Sí</option><option value="No">No</option></select></div>
+                <div class="form-group"><label>Acumulación de agua:</label><select id="malaria-agua"><option value="Sí">Sí</option><option value="No">No</option></select></div>
+                <div class="form-group"><label>Nivel de riesgo:</label><select id="malaria-riesgo"><option value="Alto">Alto</option><option value="Medio">Medio</option><option value="Bajo">Bajo</option></select></div>
+            </div>
+
+            <!-- 6. Propuesta y Presupuesto -->
+            <div class="ficha-section">
+                <h4>6 y 7. Propuesta y Presupuesto</h4>
+                <div class="form-group"><label>Mejoras propuestas:</label><textarea id="propuesta-desc" style="height:50px;"></textarea></div>
+                <div class="form-group"><label>Materiales (Bs):</label><input type="number" id="pres-mat" value="0"></div>
+                <div class="form-group"><label>Mano de obra (Bs):</label><input type="number" id="pres-MO" value="0"></div>
+                <div class="form-group"><label>Transporte (Bs):</label><input type="number" id="pres-trans" value="0"></div>
+            </div>
+
+            <!-- 8. Validación -->
+            <div class="ficha-section">
+                <h4>8. Validación</h4>
+                <div class="form-group"><label>Firma Beneficiario:</label><input type="text" id="val-beneficiario"></div>
+                <div class="form-group"><label>Firma Técnico:</label><input type="text" id="val-tecnico"></div>
+                <div class="form-group"><label>Fecha de aprobación:</label><input type="date" id="val-fecha"></div>
+            </div>
+
+            <div style="display:flex; gap:10px; margin-top: 15px;">
+                <button onclick="guardarCambios()" style="flex:1; background:#004A99; color:white; border:none; padding:10px; cursor:pointer; border-radius:4px; font-weight:bold;">Guardar Ficha</button>
+                <button onclick="cerrarEditor()" style="flex:1; background:#dc3545; color:white; border:none; padding:10px; cursor:pointer; border-radius:4px; font-weight:bold;">Cancelar</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+    const WEB_APP_URL = "https://script.google.com/macros/s/AKfycbzCpJVEdqODo1cSrO194FwcU5Wv4MEyGABMOjHoMBpuEXVS-2t9heu4f7hAMNe4g-LY/exec";
+
+    const map = L.map('map').setView([-11.046, -66.024], 16);
+    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png').addTo(map);
+
+    const houseIcon = L.divIcon({ html: '<div class="house-icon">🏠</div>', iconSize: [30, 30] });
+
+    const personasIniciales = [
+        { nombre: "Zuleime Gonzales Medina", lat: -11.047551033598904, lon: -66.02233471468952 },
+        { nombre: "Gabriela Ortiz Gonzales", lat: -11.047598370844042, lon: -66.02229055391312 },
+        { nombre: "Luzmila Cortez Rivero", lat: -11.045228749670759, lon: -66.02512905393678 },
+        { nombre: "Tatiana vaca callau", lat: -11.0464274, lon: -66.0244579 },
+        { nombre: "Alejandra Aparicio Capi", lat: -11.044850185708839, lon: -66.02262961250764 },
+        { nombre: "Yudith Tapullima Salinas", lat: -11.048563555867586, lon: -66.0254377854239 },
+        { nombre: "Danitza Castro Loras", lat: -11.045231017322058, lon: -66.02512503340463 },
+        { nombre: "Teofila Dora Maita Gavincha", lat: -11.052340, lon: -66.038000 },
+        { nombre: "Karla Paola Prado Vaca", lat: -11.053446, lon: -66.035796 },
+        { nombre: "Maria Cristina Marupa", lat: -11.054874, lon: -66.035635 },
+        { nombre: "Carla Denisse Castedo Apuri", lat: -11.0489955, lon: -66.0357591 },
+        { nombre: "Silia Achipa", lat: -11.026515, lon: -66.0221957 },
+        { nombre: "Yarima Ojopi Rivera", lat: -11.0246145, lon: -66.0231758 },
+        { nombre: "Wendy lisarazu cilez", lat: -11.0489955, lon: -66.0357591 },
+        { nombre: "Rosmery racua eredia", lat: -11.026515, lon: -66.0221957 },
+        { nombre: "Anel Loayza Medina", lat: -11.0246145, lon: -66.0231758 },
+        { nombre: "Cleyder yanamo yuvanera", lat: -11.0235433, lon: -66.0238387 },
+        { nombre: "Ricardo Antelo Peralta", lat: -11.025945, lon: -66.0239217 },
+        { nombre: "Raquel sanbrana rivera", lat: -11.0259768, lon: -66.0229375 },
+        { nombre: "Mary marquett queteguary vaca", lat: -11.0242024, lon: -66.0244402 },
+        { nombre: "Yesenia queteguary fariña", lat: -11.026805, lon: -66.0242617 },
+        { nombre: "Ana Loayza Chamaro", lat: -11.0646733, lon: -66.0544717 },
+        { nombre: "Sandra Cuajera Racua", lat: -11.06618, lon: -66.0555538 },
+        { nombre: "Juan Carlos Quette Navi", lat: -11.0640382, lon: -66.0535178 },
+        { nombre: "Magdalena Chao Pizango", lat: -11.0649825, lon: -66.0549961 },
+        { nombre: "Francisco Ramirez Hurtado", lat: -11.0661804, lon: -66.0555533 },
+        { nombre: "Freddy Melgar Do Santos", lat: -11.0661389, lon: -66.055528 },
+        { nombre: "Lidia Viera Terrazas", lat: -11.0643224, lon: -66.053974 },
+        { nombre: "Jorge Octavio Nava Dumay", lat: -11.1301608, lon: -66.0735092 },
+        { nombre: "Consuelo Sánchez Chao", lat: -11.1307667, lon: -66.0731317 },
+        { nombre: "Fride Alcides Pacamia Marupa", lat: -11.1324785, lon: -66.0735844 },
+        { nombre: "Juan Reinaldo Mamio Isha", lat: -11.1265745, lon: -66.0747918 },
+        { nombre: "Luis Antezana Cortez", lat: -11.1319513, lon: -66.0734005 },
+        { nombre: "Ada Luisa Yuvanera Amacifen", lat: -11.13106, lon: -66.0719884 },
+        { nombre: "Nelson Mendoza Maita", lat: -11.1324775, lon: -66.0735837 }
+    ];
+
+    let dataOriginal = personasIniciales.map((p, index) => ({
+        id: index + 1,
+        lat: p.lat,
+        lon: p.lon,
+        datosGen: { codigo: `RIB-00${index + 1}`, jefe: p.nombre, integrantes: 1, telefono: "", barrio: "", gps: `${p.lat}, ${p.lon}` },
+        caracteristicas: { piso: "", paredes: "", techo: "", ambientes: 1, estado: "Bueno" },
+        estados: { "Inicio": {desc:"", media:[]}, "En Proceso": {desc:"", media:[]}, "Finalizado": {desc:"", media:[]} },
+        malaria: { aberturas: "No", techo: "Bueno", ventanas: "Sí", agua: "No", riesgo: "Bajo" },
+        propuesta: { desc: "", mat: 0, mo: 0, trans: 0 },
+        validacion: { beneficiario: "", tecnico: "", fecha: "" }
+    }));
+
+    let data = [...dataOriginal];
+    let vSel = null;
+
+    function mostrarCargando(mostrar) {
+        document.getElementById('loading-indicator').style.display = mostrar ? 'block' : 'none';
+    }
+
+    async function cargarDatosDesdeGoogleSheets() {
+        mostrarCargando(true);
+        try {
+            const response = await fetch(WEB_APP_URL);
+            const result = await response.json();
+            
+            if (Array.isArray(result) && result.length > 0) {
+                data = personasIniciales.map((baseOriginal, index) => {
+                    let item = result.find(r => Number(r.id) === (index + 1)) || {};
+                    let itemId = index + 1;
+                    let itemJefe = item.jefe || item.Jefe || item.nombre || baseOriginal.nombre;
+                    let itemLat = Number(item.lat || item.Lat || baseOriginal.lat);
+                    let itemLon = Number(item.lon || item.Lon || baseOriginal.lon);
+
+                    let estadosParsed = { "Inicio": {desc:"", media:[]}, "En Proceso": {desc:"", media:[]}, "Finalizado": {desc:"", media:[]} };
+                    try {
+                        if (item.estadosJson) {
+                            estadosParsed = typeof item.estadosJson === 'string' ? JSON.parse(item.estadosJson) : item.estadosJson;
+                        } else if (item.estados) {
+                            estadosParsed = typeof item.estados === 'string' ? JSON.parse(item.estados) : item.estados;
+                        }
+                    } catch(e) {}
+
+                    return {
+                        id: itemId,
+                        lat: itemLat,
+                        lon: itemLon,
+                        datosGen: { 
+                            codigo: item.codigo || item.Codigo || `RIB-00${itemId}`, 
+                            jefe: itemJefe, 
+                            integrantes: item.integrantes || item.Integrantes || 1, 
+                            telefono: item.telefono || item.Telefono || "", 
+                            barrio: item.barrio || item.Barrio || "", 
+                            gps: `${itemLat}, ${itemLon}` 
+                        },
+                        caracteristicas: { 
+                            piso: item.piso || item.Piso || "", 
+                            paredes: item.paredes || item.Paredes || "", 
+                            techo: item.techo || item.Techo || "", 
+                            ambientes: item.ambientes || item.Ambientes || 1, 
+                            estado: item.estadoGeneral || item.EstadoGeneral || "Bueno" 
+                        },
+                        estados: estadosParsed,
+                        malaria: { 
+                            aberturas: item.malariaAberturas || "No", 
+                            techo: item.malariaTecho || "Bueno", 
+                            ventanas: item.malariaVentanas || "Sí", 
+                            agua: item.malariaAgua || "No", 
+                            riesgo: item.malariaRiesgo || "Bajo" 
+                        },
+                        propuesta: { 
+                            desc: item.propuestaDesc || "", 
+                            mat: item.presMat || 0, 
+                            mo: item.presMo || 0, 
+                            trans: item.presTrans || 0 
+                        },
+                        validacion: { 
+                            beneficiario: item.valBeneficiario || "", 
+                            tecnico: item.valTecnico || "", 
+                            fecha: item.valFecha || "" 
+                        }
+                    };
+                });
+            } else {
+                data = [...dataOriginal];
+            }
+        } catch (error) {
+            console.error("Error al cargar datos remotos, usando locales:", error);
+            data = [...dataOriginal];
+        }
+        mostrarCargando(false);
+        renderizarLista();
+    }
+
+    async function guardarEnGoogleSheets(item) {
+        mostrarCargando(true);
+        const fileInput = document.getElementById('media-input');
+        let mediaFilePayload = null;
+
+        if (fileInput.files && fileInput.files[0]) {
+            const file = fileInput.files[0];
+            const base64Data = await new Promise((resolve) => {
+                const reader = new FileReader();
+                reader.onload = (e) => resolve(e.target.result);
+                reader.readAsDataURL(file);
+            });
+
+            mediaFilePayload = {
+                data: base64Data,
+                name: file.name,
+                type: file.type
+            };
+        }
+
+        const payload = {
+            id: item.id,
+            lat: item.lat,
+            lon: item.lon,
+            codigo: item.datosGen.codigo,
+            jefe: item.datosGen.jefe,
+            integrantes: item.datosGen.integrantes,
+            telefono: item.datosGen.telefono,
+            barrio: item.datosGen.barrio,
+            piso: item.caracteristicas.piso,
+            paredes: item.caracteristicas.paredes,
+            techo: item.caracteristicas.techo,
+            ambientes: item.caracteristicas.ambientes,
+            estadoGeneral: item.caracteristicas.estado,
+            malariaAberturas: item.malaria.aberturas,
+            malariaTecho: item.malaria.techo,
+            malariaVentanas: item.malaria.ventanas,
+            malariaAgua: item.malaria.agua,
+            malariaRiesgo: item.malaria.riesgo,
+            propuestaDesc: item.propuesta.desc,
+            presMat: item.propuesta.mat,
+            presMo: item.propuesta.mo,
+            presTrans: item.propuesta.trans,
+            valBeneficiario: item.validacion.beneficiario,
+            valTecnico: item.validacion.tecnico,
+            valFecha: item.validacion.fecha,
+            estados: item.estados,
+            mediaFile: mediaFilePayload
+        };
+
+        try {
+            await fetch(WEB_APP_URL, {
+                method: 'POST',
+                mode: 'no-cors',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(payload)
+            });
+            alert("Ficha y archivo multimedia sincronizados exitosamente.");
+            await cargarDatosDesdeGoogleSheets();
+        } catch (error) {
+            console.error("Error al sincronizar con Apps Script:", error);
+            alert("Hubo un problema al sincronizar con la nube.");
+        }
+        mostrarCargando(false);
+    }
+
+    function renderizarLista() {
+        const lista = document.getElementById('lista-viviendas');
+        lista.innerHTML = '';
+        map.eachLayer((l) => { if (l instanceof L.Marker) map.removeLayer(l); });
+
+        data.forEach(item => {
+            const totalPresupuesto = Number(item.propuesta.mat) + Number(item.propuesta.mo) + Number(item.propuesta.trans);
+            const div = document.createElement('div');
+            div.className = 'vivienda-card';
+            
+            let estadosHtml = '';
+            if (item.estados) {
+                for (let estKey in item.estados) {
+                    let estData = item.estados[estKey];
+                    let mediaItems = estData.media || [];
+                    if (estData.desc || mediaItems.length > 0) {
+                        estadosHtml += `
+                            <div style="margin-top: 6px; font-size: 0.85em; background: #f0f4f8; padding: 6px; border-radius: 4px;">
+                                <strong>${estKey}:</strong> ${estData.desc || 'Sin observaciones'}
+                                <div class="media-preview">
+                                    ${mediaItems.map(m => m.startsWith('data:video') ? `<video src="${m}"></video>` : `<img src="${m}">`).join('')}
+                                </div>
+                            </div>
+                        `;
+                    }
+                }
+            }
+
+            div.innerHTML = `
+                <h3 style="margin-top:0; color:#004A99;">${item.datosGen.jefe || 'Sin nombre'}</h3>
+                <p style="font-size:0.85em; margin: 4px 0;"><strong>Código:</strong> ${item.datosGen.codigo} | <strong>Barrio:</strong> ${item.datosGen.barrio || 'Sin registrar'}</p>
+                <p style="font-size:0.85em; margin: 4px 0;"><strong>Riesgo Malaria:</strong> ${item.malaria.riesgo} | <strong>Presupuesto Total:</strong> Bs ${totalPresupuesto}</p>
+                ${estadosHtml}
+                <button onclick="abrirEditor(${item.id})" style="width:100%; margin-top:10px; cursor:pointer; background:#004A99; color:white; border:none; padding:6px; border-radius:4px;">Editar Ficha Técnica</button>
+            `;
+            
+            lista.appendChild(div);
+            L.marker([item.lat, item.lon], { icon: houseIcon }).addTo(map).bindPopup(`<b>${item.datosGen.jefe}</b><br>Código: ${item.datosGen.codigo}`);
+        });
+    }
+
+    function abrirEditor(id) {
+        vSel = data.find(v => v.id === id);
+        if (!vSel) return;
+        document.getElementById('codigo').value = vSel.datosGen.codigo;
+        document.getElementById('jefe').value = vSel.datosGen.jefe;
+        document.getElementById('integrantes').value = vSel.datosGen.integrantes;
+        document.getElementById('telefono').value = vSel.datosGen.telefono;
+        document.getElementById('barrio').value = vSel.datosGen.barrio;
+        document.getElementById('gps').value = vSel.datosGen.gps;
+
+        document.getElementById('mat-piso').value = vSel.caracteristicas.piso;
+        document.getElementById('mat-paredes').value = vSel.caracteristicas.paredes;
+        document.getElementById('mat-techo').value = vSel.caracteristicas.techo;
+        document.getElementById('ambientes').value = vSel.caracteristicas.ambientes;
+        document.getElementById('estado-general').value = vSel.caracteristicas.estado;
+
+        document.getElementById('malaria-aberturas').value = vSel.malaria.aberturas;
+        document.getElementById('malaria-techo').value = vSel.malaria.techo;
+        document.getElementById('malaria-ventanas').value = vSel.malaria.ventanas;
+        document.getElementById('malaria-agua').value = vSel.malaria.agua;
+        document.getElementById('malaria-riesgo').value = vSel.malaria.riesgo;
+
+        document.getElementById('propuesta-desc').value = vSel.propuesta.desc;
+        document.getElementById('pres-mat').value = vSel.propuesta.mat;
+        document.getElementById('pres-MO').value = vSel.propuesta.mo;
+        document.getElementById('pres-trans').value = vSel.propuesta.trans;
+
+        document.getElementById('val-beneficiario').value = vSel.validacion.beneficiario;
+        document.getElementById('val-tecnico').value = vSel.validacion.tecnico;
+        document.getElementById('val-fecha').value = vSel.validacion.fecha;
+
+        document.getElementById('estado-select').value = "Inicio";
+        document.getElementById('media-input').value = "";
+        cargarDatosEstado();
+        document.getElementById('editor-overlay').style.display = 'flex';
+    }
+
+    function cargarDatosEstado() {
+        const est = document.getElementById('estado-select').value;
+        if (!vSel.estados[est]) vSel.estados[est] = { desc: "", media: [] };
+        document.getElementById('desc-input').value = vSel.estados[est].desc;
+        const prev = document.getElementById('preview-actual');
+        prev.innerHTML = (vSel.estados[est].media || []).map(m => m.startsWith('data:video') ? `<video src="${m}"></video>` : `<img src="${m}">`).join('');
+    }
+
+    function actualizarTextoEstado() {
+        if (!vSel) return;
+        const est = document.getElementById('estado-select').value;
+        if (!vSel.estados[est]) vSel.estados[est] = { desc: "", media: [] };
+        vSel.estados[est].desc = document.getElementById('desc-input').value;
+    }
+
+    function capturarArchivoLocal() {
+        if (!vSel) return;
+        const fileInput = document.getElementById('media-input');
+        const est = document.getElementById('estado-select').value;
+        if (fileInput.files && fileInput.files[0]) {
+            const file = fileInput.files[0];
+            const reader = new FileReader();
+            reader.onload = (e) => {
+                if (!vSel.estados[est]) vSel.estados[est] = { desc: "", media: [] };
+                vSel.estados[est].media.push(e.target.result);
+                cargarDatosEstado();
+            };
+            reader.readAsDataURL(file);
+        }
+    }
+
+    function cerrarEditor() { document.getElementById('editor-overlay').style.display = 'none'; }
+
+    function guardarCambios() {
+        if (!vSel) return;
+        vSel.datosGen.codigo = document.getElementById('codigo').value;
+        vSel.datosGen.jefe = document.getElementById('jefe').value;
+        vSel.datosGen.integrantes = document.getElementById('integrantes').value;
+        vSel.datosGen.telefono = document.getElementById('telefono').value;
+        vSel.datosGen.barrio = document.getElementById('barrio').value;
+
+        vSel.caracteristicas.piso = document.getElementById('mat-piso').value;
+        vSel.caracteristicas.paredes = document.getElementById('mat-paredes').value;
+        vSel.caracteristicas.techo = document.getElementById('mat-techo').value;
+        vSel.caracteristicas.ambientes = document.getElementById('ambientes').value;
+        vSel.caracteristicas.estado = document.getElementById('estado-general').value;
+
+        const est = document.getElementById('estado-select').value;
+        if (!vSel.estados[est]) vSel.estados[est] = { desc: "", media: [] };
+        vSel.estados[est].desc = document.getElementById('desc-input').value;
+
+        vSel.malaria.aberturas = document.getElementById('malaria-aberturas').value;
+        vSel.malaria.techo = document.getElementById('malaria-techo').value;
+        vSel.malaria.ventanas = document.getElementById('malaria-ventanas').value;
+        vSel.malaria.agua = document.getElementById('malaria-agua').value;
+        vSel.malaria.riesgo = document.getElementById('malaria-riesgo').value;
+
+        vSel.propuesta.desc = document.getElementById('propuesta-desc').value;
+        vSel.propuesta.mat = document.getElementById('pres-mat').value;
+        vSel.propuesta.mo = document.getElementById('pres-MO').value;
+        vSel.propuesta.trans = document.getElementById('pres-trans').value;
+
+        vSel.validacion.beneficiario = document.getElementById('val-beneficiario').value;
+        vSel.validacion.tecnico = document.getElementById('val-tecnico').value;
+        vSel.validacion.fecha = document.getElementById('val-fecha').value;
+
+        guardarEnGoogleSheets(vSel);
+        cerrarEditor();
+    }
+
+    cargarDatosDesdeGoogleSheets();
+</script>
+</body>
+</html>
